@@ -12,6 +12,10 @@ export default defineConfig({
     url: "http://127.0.0.1:4173",
     reuseExistingServer: false,
   },
-  reporter: [["list"]],
-  outputDir: "test-results",
+  reporter: [
+    ["list"],
+    ["html", { outputFolder: "playwright-report/e2e", open: "never" }],
+    ["junit", { outputFile: "test-results/e2e-junit.xml" }],
+  ],
+  outputDir: "test-results/e2e-artifacts",
 });

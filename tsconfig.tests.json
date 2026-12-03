@@ -4,5 +4,10 @@
     "types": ["node"],
     "tsBuildInfoFile": "./node_modules/.tmp/tests.tsbuildinfo"
   },
-  "include": ["tests", "vitest.config.ts", "playwright.config.ts"]
+  "include": [
+    "tests",
+    "vitest.config.ts",
+    "playwright.config.ts",
+    "playwright.integration.config.ts"
+  ]
 }

@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
-import { demoData } from "../../src/data/demo";
+import { emptyTimetableData } from "../../src/data/default";
 import { STORAGE_KEY } from "../../src/services/storage";
+import { timetableFixture } from "../fixtures/timetable";
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date("2026-10-21T12:00:00+08:00"));
 });
@@ -12,14 +13,53 @@ async function addCourse(page: Page, name: string) {
   await dialog.getByLabel("教学地点", { exact: true }).fill("实验室101");
   return dialog;
 }
+async function seedTimetable(page: Page) {
+  await page.addInitScript(
+    ({ key, data }) => {
+      if (!sessionStorage.getItem("timetable-fixture-seeded")) {
+        localStorage.setItem(key, JSON.stringify(data));
+        sessionStorage.setItem("timetable-fixture-seeded", "1");
+      }
+    },
+    { key: STORAGE_KEY, data: timetableFixture() },
+  );
+}
+test("first use starts empty and deleting the last course restores the empty state", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".list-course")).toHaveCount(0);
+  await expect(page.getByText("第 7 周暂无课程")).toBeVisible();
+  await expect(
+    page.locator(".stat-card").filter({ hasText: "全学期课程" }),
+  ).toContainText("0 条");
+  expect(
+    await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY),
+  ).toBeNull();
+
+  const form = await addCourse(page, "第一门课程");
+  await form.getByLabel("星期", { exact: true }).selectOption("7");
+  await form.getByRole("button", { name: "保存课程", exact: true }).click();
+  await page.reload();
+  await expect(page.locator(".list-course")).toHaveCount(1);
+  await page.locator(".list-course").click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "删除课程", exact: true }).click();
+  await page.reload();
+  await expect(page.locator(".list-course")).toHaveCount(0);
+  await expect(
+    page.getByText("没有匹配课程，请调整筛选或新增课程。"),
+  ).toBeVisible();
+});
 test("desktop CRUD, conflict confirmation, search, persistence and deletion", async ({
   page,
 }) => {
+  await seedTimetable(page);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
   await expect(
-    page.getByText("真实当前第 9 教学周", { exact: false }),
+    page.getByText("真实当前第 7 教学周", { exact: false }),
   ).toBeVisible();
   const form = await addCourse(page, "软件工程实践");
   await expect(form.getByText("发现时间冲突")).toBeVisible();
@@ -27,7 +67,9 @@ test("desktop CRUD, conflict confirmation, search, persistence and deletion", as
   await expect(form.getByRole("alert")).toHaveText("请明确确认冲突后再保存");
   await form.getByLabel("我已了解冲突，仍要保存").check();
   await form.getByRole("button", { name: "保存课程", exact: true }).click();
-  await expect(page.getByRole("status")).toHaveText("已自动保存到本机浏览器");
+  await expect(page.getByRole("status")).toHaveText(
+    "已整体保存到浏览器本地存储",
+  );
   await page.reload();
   await page
     .locator(".course-list")
@@ -54,6 +96,7 @@ test("desktop CRUD, conflict confirmation, search, persistence and deletion", as
 test("week navigation, semester validation, cross-year dates and empty state", async ({
   page,
 }) => {
+  await seedTimetable(page);
   await page.goto("/");
   await page.getByRole("button", { name: "下一周", exact: true }).click();
   await expect(page.getByLabel("跳转教学周")).toHaveValue("8");
@@ -89,7 +132,7 @@ test("JSON preview cancel/confirm, validation, export and legacy conversion", as
 }) => {
   await page.goto("/");
   const upload = page.getByLabel("选择课表JSON");
-  const next = { ...demoData(), courses: [] };
+  const next = emptyTimetableData();
   await upload.setInputFiles({
     name: "empty.json",
     mimeType: "application/json",
@@ -99,7 +142,7 @@ test("JSON preview cancel/confirm, validation, export and legacy conversion", as
     "共 0 条课程",
   );
   await page.getByRole("button", { name: "取消", exact: true }).click();
-  await expect(page.locator(".list-course")).toHaveCount(8);
+  await expect(page.locator(".list-course")).toHaveCount(0);
   await upload.setInputFiles({
     name: "empty.json",
     mimeType: "application/json",
@@ -169,13 +212,15 @@ test("corrupt data recovery preserves source until explicit reset", async ({
   }, STORAGE_KEY);
   await page.goto("/");
   await expect(page.getByRole("status")).toContainText("本地数据损坏");
-  await expect(page.locator(".list-course")).toHaveCount(8);
+  await expect(page.locator(".list-course")).toHaveCount(0);
   expect(
     await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY),
   ).toBe("broken");
   page.once("dialog", (d) => d.accept());
-  await page.getByRole("button", { name: "恢复演示数据" }).click();
-  await expect(page.getByRole("status")).toHaveText("已自动保存到本机浏览器");
+  await page.getByRole("button", { name: "重置本地课表" }).click();
+  await expect(page.getByRole("status")).toHaveText(
+    "已整体保存到浏览器本地存储",
+  );
   await page.reload();
   await expect(page.getByRole("status")).not.toContainText("损坏");
 });
@@ -190,13 +235,14 @@ test("quota errors remain visible while allowing export", async ({ page }) => {
   await form.getByLabel("星期", { exact: true }).selectOption("7");
   await form.getByRole("button", { name: "保存课程", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("本地保存失败");
-  await expect(page.locator(".list-course")).toHaveCount(9);
+  await expect(page.locator(".list-course")).toHaveCount(0);
+  await expect(page.getByText("未持久化课程")).toHaveCount(0);
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出课表" }).click();
   await download;
 });
 test("odd/even filter and overlap cards stay reachable", async ({ page }) => {
-  const data = demoData();
+  const data = timetableFixture();
   data.courses = [
     { ...data.courses[0], parity: "odd" },
     { ...data.courses[0], id: "even", name: "双周课程", parity: "even" },
@@ -221,9 +267,10 @@ test("odd/even filter and overlap cards stay reachable", async ({ page }) => {
   await page.getByLabel("仅第 8 周").check();
   await expect(page.locator(".list-course")).toHaveCount(2);
 });
-test("mobile layout, scrollable cards, keyboard dialog and screenshots", async ({
+test("mobile layout, course cards, keyboard dialog and screenshots", async ({
   page,
 }) => {
+  await seedTimetable(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   expect(
@@ -232,7 +279,8 @@ test("mobile layout, scrollable cards, keyboard dialog and screenshots", async (
     ),
   ).toBe(true);
   const scroll = page.locator(".schedule-scroll");
-  expect(await scroll.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
+  await expect(scroll).toBeVisible();
+  expect(await scroll.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
     true,
   );
   await page.locator(".course-card").filter({ hasText: "体育" }).click();
@@ -265,9 +313,7 @@ test("long semester names stay inside the mobile viewport", async ({
   await page.getByLabel("学期名称", { exact: true }).fill("A".repeat(100));
   await page.getByRole("button", { name: "保存学期", exact: true }).click();
   await page.reload();
-  await expect(page.locator(".semester-card strong")).toHaveText(
-    "A".repeat(100),
-  );
+  await expect(page.locator(".term-main h1")).toHaveText("A".repeat(100));
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -305,6 +351,6 @@ test("course CRUD and persistence work on an insecure HTTP origin", async ({
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "删除课程", exact: true }).click();
   await page.reload();
-  await expect(page.locator(".list-course")).toHaveCount(8);
+  await expect(page.locator(".list-course")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
