@@ -74,6 +74,9 @@ export function validateCourse(value: unknown, semester: Semester): Course {
     endWeek,
     parity: c.parity as Course["parity"],
     color: c.color as Course["color"],
+    ...(c.source === "school" || c.source === "manual"
+      ? { source: c.source }
+      : {}),
   };
   if (
     !Array.from(

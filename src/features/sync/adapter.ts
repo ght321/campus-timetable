@@ -19,7 +19,11 @@ export type LegacyTimetable = {
 
 type WeekRange = { startWeek: number; endWeek: number };
 
-function parseWeekRanges(value: string, totalWeeks: number, courseName: string): {
+function parseWeekRanges(
+  value: string,
+  totalWeeks: number,
+  courseName: string,
+): {
   ranges: WeekRange[];
   parity: Course["parity"];
 } {
@@ -27,25 +31,45 @@ function parseWeekRanges(value: string, totalWeeks: number, courseName: string):
   const hasOdd = /单周/.test(source);
   const hasEven = /双周/.test(source);
   if (hasOdd && hasEven) {
-    throw new Error("课程「" + courseName + "」的单双周信息无法唯一识别：" + source);
+    throw new Error(
+      "课程「" + courseName + "」的单双周信息无法唯一识别：" + source,
+    );
   }
   const parity: Course["parity"] = hasOdd ? "odd" : hasEven ? "even" : "all";
   const normalized = source
     .replace(/[－—–~～至到]/g, "-")
     .replace(/[，、；;]/g, ",");
-  const tokens = Array.from(normalized.matchAll(/(\d{1,2})\s*(?:-\s*(\d{1,2}))?/g));
+  const tokens = Array.from(
+    normalized.matchAll(/(\d{1,2})\s*(?:-\s*(\d{1,2}))?/g),
+  );
   if (!tokens.length) {
-    throw new Error("课程「" + courseName + "」的周次无法识别，请检查教务系统周次：" + (source || "空值"));
+    throw new Error(
+      "课程「" +
+        courseName +
+        "」的周次无法识别，请检查教务系统周次：" +
+        (source || "空值"),
+    );
   }
-  const ranges = tokens.map((match) => ({
-    startWeek: Number(match[1]),
-    endWeek: Number(match[2] || match[1]),
-  })).sort((a, b) => a.startWeek - b.startWeek || a.endWeek - b.endWeek);
+  const ranges = tokens
+    .map((match) => ({
+      startWeek: Number(match[1]),
+      endWeek: Number(match[2] || match[1]),
+    }))
+    .sort((a, b) => a.startWeek - b.startWeek || a.endWeek - b.endWeek);
 
   for (const range of ranges) {
-    if (range.startWeek < 1 || range.endWeek < range.startWeek || range.endWeek > totalWeeks) {
+    if (
+      range.startWeek < 1 ||
+      range.endWeek < range.startWeek ||
+      range.endWeek > totalWeeks
+    ) {
       throw new Error(
-        "课程「" + courseName + "」周次超出当前学期范围（1-" + totalWeeks + "）：" + source,
+        "课程「" +
+          courseName +
+          "」周次超出当前学期范围（1-" +
+          totalWeeks +
+          "）：" +
+          source,
       );
     }
   }
@@ -64,11 +88,13 @@ function parseWeekRanges(value: string, totalWeeks: number, courseName: string):
   return { ranges: merged, parity };
 }
 
-function safeId(index: number, segmentIndex: number): string {
-  const random = typeof crypto !== "undefined" && "randomUUID" in crypto
-    ? crypto.randomUUID()
-    : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
-  return "njust-" + index + "-" + segmentIndex + "-" + random;
+function stableId(value: string): string {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `njust-${(hash >>> 0).toString(36)}`;
 }
 
 export function convertLegacyCourses(
@@ -89,24 +115,62 @@ export function convertLegacyCourses(
     const start = Number(legacy.start);
     const end = Number(legacy.end);
     if (!Number.isInteger(day) || day < 1 || day > 7) {
-      throw new Error("课程「" + name + "」的星期字段无效：" + String(legacy.day));
-    }
-    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end > 24) {
       throw new Error(
-        "课程「" + name + "」的节次超出系统支持范围（每天 1-24 节）：" + start + "-" + end,
+        "课程「" + name + "」的星期字段无效：" + String(legacy.day),
+      );
+    }
+    if (
+      !Number.isInteger(start) ||
+      !Number.isInteger(end) ||
+      start < 1 ||
+      end < start ||
+      end > 24
+    ) {
+      throw new Error(
+        "课程「" +
+          name +
+          "」的节次超出系统支持范围（每天 1-24 节）：" +
+          start +
+          "-" +
+          end,
       );
     }
 
-    const parsed = parseWeekRanges(String(legacy.weeks || ""), semester.totalWeeks, name);
-    const teacher = String(legacy.teacher || "待确认").trim().slice(0, 100) || "待确认";
-    const room = String(legacy.room || "待确认").trim().slice(0, 100) || "待确认";
+    const parsed = parseWeekRanges(
+      String(legacy.weeks || ""),
+      semester.totalWeeks,
+      name,
+    );
+    const teacher =
+      String(legacy.teacher || "待确认")
+        .trim()
+        .slice(0, 100) || "待确认";
+    const room =
+      String(legacy.room || "待确认")
+        .trim()
+        .slice(0, 100) || "待确认";
     const color = colors.includes(legacy.color as Course["color"])
-      ? legacy.color as Course["color"]
+      ? (legacy.color as Course["color"])
       : colors[index % colors.length];
 
     parsed.ranges.forEach((range, segmentIndex) => {
       converted.push({
-        id: safeId(index + 1, segmentIndex + 1),
+        id: stableId(
+          [
+            legacy.id ?? "",
+            index,
+            segmentIndex,
+            name,
+            teacher,
+            room,
+            day,
+            start,
+            end,
+            range.startWeek,
+            range.endWeek,
+            parsed.parity,
+          ].join("|"),
+        ),
         name: name.slice(0, 100),
         teacher,
         room,
@@ -117,10 +181,12 @@ export function convertLegacyCourses(
         endWeek: range.endWeek,
         parity: parsed.parity,
         color,
+        source: "school",
       });
     });
   });
 
-  if (converted.length > 500) throw new Error("转换后的课程时段超过 500 条，请检查教务系统数据。");
+  if (converted.length > 500)
+    throw new Error("转换后的课程时段超过 500 条，请检查教务系统数据。");
   return converted;
 }

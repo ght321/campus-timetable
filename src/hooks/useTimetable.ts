@@ -12,7 +12,7 @@ export function useTimetable() {
     if (!writable && !reset) {
       setData(valid);
       setStorageMessage(
-        "本地数据尚未重置，修改仅保留在当前页面。请先导出备份或恢复演示数据后继续。",
+        "本地数据尚未重置，修改仅保留在当前页面。请先导出备份或重置本地课表后继续。",
       );
       return false;
     }
@@ -25,7 +25,9 @@ export function useTimetable() {
       setStorageMessage("已整体保存到浏览器本地存储");
       return true;
     } catch (error) {
-      setStorageMessage(error instanceof Error ? error.message : "本地保存失败");
+      setStorageMessage(
+        error instanceof Error ? error.message : "本地保存失败",
+      );
       return false;
     }
   }

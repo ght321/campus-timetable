@@ -19,7 +19,7 @@
   color: #64748b;
   font-size: 11px;
   font-weight: 750;
-  letter-spacing: .12em;
+  letter-spacing: 0.12em;
 }
 .real-sync-heading h2 {
   margin: 0;
@@ -43,19 +43,42 @@
   font-size: 12px;
   font-weight: 650;
 }
-.real-sync-status.is-online { background: #ecfdf5; color: #047857; }
-.real-sync-status.is-offline { background: #fff7ed; color: #b45309; }
-.real-sync-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.real-sync-meta { display: flex; flex-wrap: wrap; gap: 8px 16px; color: #64748b; font-size: 12px; }
-.real-sync-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.real-sync-fields label, .real-sync-captcha label {
+.real-sync-status.is-online {
+  background: #ecfdf5;
+  color: #047857;
+}
+.real-sync-status.is-offline {
+  background: #fff7ed;
+  color: #b45309;
+}
+.real-sync-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.real-sync-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  color: #64748b;
+  font-size: 12px;
+}
+.real-sync-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.real-sync-fields label,
+.real-sync-captcha label {
   display: grid;
   gap: 6px;
   color: #334155;
   font-size: 13px;
   font-weight: 650;
 }
-.real-sync-fields input, .real-sync-captcha input {
+.real-sync-fields input,
+.real-sync-captcha input {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
@@ -66,15 +89,36 @@
   color: #17253b;
   font: inherit;
 }
-.real-sync-fields input:focus, .real-sync-captcha input:focus {
-  outline: 2px solid rgba(37, 99, 235, .18);
+.real-sync-fields input:focus,
+.real-sync-captcha input:focus {
+  outline: 2px solid rgba(37, 99, 235, 0.18);
   border-color: #3b82f6;
 }
-.real-sync-captcha { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
-.real-sync-captcha img { display: block; max-width: 150px; min-height: 42px; object-fit: contain; border: 1px solid #e2e8f0; border-radius: 8px; }
-.real-sync-captcha label { flex: 1 1 180px; }
-.real-sync-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
-.real-sync-actions button, .real-sync-captcha button {
+.real-sync-captcha {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.real-sync-captcha img {
+  display: block;
+  max-width: 150px;
+  min-height: 42px;
+  object-fit: contain;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+.real-sync-captcha label {
+  flex: 1 1 180px;
+}
+.real-sync-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.real-sync-actions button,
+.real-sync-captcha button {
   min-height: 38px;
   padding: 8px 14px;
   border: 1px solid #cbd5e1;
@@ -86,13 +130,43 @@
   font-weight: 650;
   cursor: pointer;
 }
-.real-sync-actions button.real-sync-primary { border-color: #2563eb; background: #2563eb; color: #fff; }
-.real-sync-actions button:disabled, .real-sync-captcha button:disabled { opacity: .55; cursor: not-allowed; }
-.real-sync-message { margin: 0; padding: 10px 12px; border-radius: 9px; background: #f8fafc; color: #334155; font-size: 13px; line-height: 1.6; white-space: pre-wrap; }
-.real-sync-note { margin: 0; color: #94a3b8; font-size: 11px; line-height: 1.6; }
+.real-sync-actions button.real-sync-primary {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #fff;
+}
+.real-sync-actions button:disabled,
+.real-sync-captcha button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.real-sync-message {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+.real-sync-note {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 11px;
+  line-height: 1.6;
+}
 @media (max-width: 640px) {
-  .real-sync-panel { padding: 16px; }
-  .real-sync-heading { flex-direction: column; }
-  .real-sync-fields { grid-template-columns: 1fr; }
-  .real-sync-actions button { flex: 1 1 auto; }
+  .real-sync-panel {
+    padding: 16px;
+  }
+  .real-sync-heading {
+    flex-direction: column;
+  }
+  .real-sync-fields {
+    grid-template-columns: 1fr;
+  }
+  .real-sync-actions button {
+    flex: 1 1 auto;
+  }
 }
