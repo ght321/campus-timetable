@@ -1,105 +1,169 @@
-# Campus Timetable 校园课表管理系统
+# Campus Timetable 校园课表
 
-React 19 + TypeScript 6 + Vite 8 大学软件工程课程设计 MVP。保留原项目蓝紫色卡片、渐变背景与周课表风格，支持课程管理、真实教学周、持久化和JSON交换。无服务端，示例数据不是学校官方课表。
+Campus Timetable 是一个课程设计项目，由 React 前端和可选的本地 Node.js 同步服务组成。用户无需登录教务系统即可在浏览器中管理个人课表；需要时可启动本地服务，从南京理工大学教务页面同步课程和考试。
 
-## 环境与启动
+首次打开默认是空课表，不会自动写入示例课程，也不会覆盖已有的浏览器数据。
 
-验证环境：Windows、Node.js 22.23.2、npm 10.8.2。要求Node.js 22.12+，建议现代Chromium浏览器。
+## 功能概览
 
-```sh
+- 课程新增、详情、编辑、删除、搜索和刷新恢复。
+- 教学周切换、单双周、跨年周次、冲突检测与冲突确认。
+- 学期名称、第一天、总周数、每日节次设置。
+- 本周课程数、课时、上课天数、繁忙星期和全学期统计；空课表显示为 0。
+- JSON 导入预览、导出备份和旧版 `{school, week, courses}` 格式转换。
+- 浏览器存储损坏保护，以及显式“重置本地课表”能力。
+- 响应式桌面和移动端布局。
+- 本地教务同步、课表/考试 HTML 解析与考试缓存。
+- 手动考试新增、搜索、筛选和删除。
+- 同步只替换学校来源课程，保留手动或 JSON 导入课程；稳定 ID 避免重复同步堆积。
+- 本地 API 绑定回环地址，使用 Origin 白名单和进程内请求令牌保护修改请求。
+
+## 技术栈
+
+- 前端：React 19、TypeScript 6、Vite 8。
+- 本地服务：Node.js `http`、文件系统、Playwright Core。
+- 真实认证运行时：本机 Microsoft Edge，由 Playwright 驱动学校官方页面。
+- 测试与质量：Vitest、Playwright、OXLint、Prettier。
+- 数据：浏览器 `localStorage` 和本地 JSON 缓存；没有远程数据库。
+
+## 项目架构与目录
+
+```text
+React 页面
+  ├─ 手动课程、学期、JSON、考试 ──> localStorage
+  └─ 教务同步请求 ──HTTP──> 本地 Node 服务
+                              ├─ 正式模式：学校页面 + Edge 会话
+                              ├─ 测试模式：隔离 Mock 学校边界
+                              └─ data/*.json 本地缓存
+```
+
+```text
+src/
+  components/          课表、课程、数据工具和通用组件
+  data/default.ts      空课表和默认学期配置
+  features/            courses、semester、statistics、sync、exams
+  hooks/               课表状态和本地日期
+  services/            浏览器存储、导入导出、本地服务客户端
+  utils/               日期、ID、课表规则和运行时校验
+server/
+  index.mjs            本地 HTTP 服务和认证流程
+  njust-parser.mjs      课表与登录页面解析器
+  njust-exam-parser.mjs 考试页面解析器
+tests/
+  fixtures/            测试显式使用的脱敏课程数据
+  unit/                Vitest 单元测试
+  integration/         前端 + 本地服务 + Mock 学校集成测试
+  e2e/                 Chromium UI 回归
+docs/                  架构、测试、演示和协作记录
+examples/              可手动导入的新旧 JSON 样例
+```
+
+## 环境要求
+
+- Node.js 22.12.0 或更高版本。
+- npm 10 或兼容版本。
+- 现代 Chromium 浏览器。
+- 真实学校认证模式需要 Windows 和已安装的 Microsoft Edge。
+- 首次运行 Playwright 测试时执行 `npx playwright install chromium`。
+
+## 安装和启动
+
+安装锁定依赖：
+
+```powershell
 npm ci
+```
+
+启动前端：
+
+```powershell
 npm run dev
 ```
 
-访问终端显示的本地地址（默认 http://localhost:5173）。数据按浏览器和地址隔离，演示时保持主机名与端口一致。
+默认访问 `http://localhost:5173`。首次打开为空课表，可通过以下方式添加数据：
 
-```sh
+1. 点击“新增课程”并填写表单。
+2. 点击“导入 JSON”，预览后确认导入；可使用 `examples/` 中的脱敏样例。
+3. 启动本地同步服务后，从“个人信息”登录并同步教务课表。
+
+“重置本地课表”会在确认后清空全部课程并恢复默认学期设置。已有合法 `localStorage` 课程在普通启动时原样保留，不会因初始化被覆盖。
+
+## 教务同步服务
+
+另开一个 PowerShell 窗口：
+
+```powershell
+npm run sync
+```
+
+服务默认监听 `http://127.0.0.1:3001`。前端进入“个人信息”后可检查服务状态，输入教务账号和密码，并按学校页面要求处理可能出现的验证码。
+
+同步流程会先读取课表，再复用同一会话查询考试。确认框会说明学校学期、将替换的学校课程数和保留的手动课程数。考试页只读取缓存，打开页面不会再次查询学校。
+
+可配置环境变量：
+
+- `TIMETABLE_PORT`：本地服务端口。
+- `TIMETABLE_DATA_DIR`：服务缓存目录。
+- `TIMETABLE_ALLOWED_ORIGINS`：允许访问 API 的前端 Origin。
+- `TIMETABLE_MOCK_SCHOOL_BASE_URL`：仅在 `NODE_ENV=test` 下启用，并且只接受回环地址。
+
+本轮自动化没有使用真实学生账号，也没有连接真实学校服务。Mock 环境验证的是前端、本地 HTTP API、解析器、合并和缓存之间的集成，不等同于真实 NJUST 登录成功。真实登录、验证码、课表和考试页面仍需本人在授权且可信的网络中人工验收。
+
+## 数据存储与隐私
+
+浏览器数据：
+
+- `campus-timetable:v1`：学期和课程。
+- `campus-exams:v1`：手动考试及学校考试缓存。
+
+本地服务数据：
+
+- `data/timetable.json`：最近一次成功解析的学校课表。
+- `data/exams.json`：最近一次成功解析的学校考试。
+
+`data/`、测试报告产物、构建目录和环境文件均被 Git 忽略。账号和密码只在登录期间存在于 Node 进程内存和后台 Edge 会话，不写入课表或考试文件，也不应打印到日志。
+
+课表、教室、考试和座位信息属于个人数据。不要提交真实缓存、JSON 导出、Cookie、CAS ticket、Trace 或包含个人信息的截图。在公共设备上使用后，应关闭登录会话并清理站点数据。
+
+若课程存储损坏，页面临时显示空课表但不覆盖损坏原文；可先从开发者工具备份原值，再执行“重置本地课表”或导入 JSON。写入失败时旧数据保持不变并显示错误。
+
+## 自动化测试
+
+```powershell
 npm run typecheck
 npm run lint
-npm test
+npm run format:check
 npm run build
-npm run preview
+npm test
+npm run test:integration
+npm run test:e2e
+node server/parser-smoke-test.mjs
 ```
 
-浏览器测试：先执行 `npx playwright install chromium`，再执行 `npm run test:e2e`。测试自动在127.0.0.1:4173启动/关闭临时服务，需端口空闲；独立上下文不会读取个人浏览器课表。截图在docs/screenshots。代码格式：`npm run format`、`npm run format:check`。
+- `npm test`：日期、单双周、冲突、CRUD、校验、存储、统计和同步转换器单元测试。
+- `npm run test:integration`：自动启动 Vite、本地 Node API 和 Mock 学校服务，验证真实 HTTP 状态、HTML 解析、合并和存储。
+- `npm run test:e2e`：在隔离 Chromium 上验证课程、学期、JSON、恢复、考试和移动布局。
 
-## 功能
+测试不会读取用户个人浏览器。HTML 报告位于 `playwright-report/e2e` 和 `playwright-report/integration`，JUnit 报告位于 `test-results/`，失败 Trace 保存在对应测试产物目录。
 
-- 完整新增、编辑、删除、详情、全学期列表、名称搜索和显示周筛选。
-- 教师、地点、星期、节次范围、周次范围、单/双/全部周、四种课程颜色。
-- 上一周、下一周、指定周、真实本周、今日高亮、空状态。
-- 可配置学期名称、开学日期、教学周数、每日节次。
-- 冲突课程和具体周次警告、勾选后保存、冲突卡片并排显示。
-- 修改自动保存、刷新恢复、演示数据初始化和确认恢复、非法本地数据保护。
-- 带schemaVersion的JSON导出、校验、预览确认、原仓库旧版转换。
-- 数据驱动的显示周课程数/课时/天数/繁忙星期、全学期条目数。
-- 响应式布局、局部横向滚动、可访问标签、原生对话框键盘操作。
+2026-11-30 最终复验：64 个单元测试、5 个三服务集成测试和 13 个 Chromium E2E 场景全部通过；类型检查、lint、格式检查、生产构建、解析器 smoke test 和 `git diff --check` 通过。详见 [测试报告](docs/TEST_REPORT.md)。
 
-运行时只依赖React/ReactDOM；Vitest、Playwright、Prettier仅是开发工具。
+## 已知限制
 
-## 使用说明
+- 真实 NJUST 登录、验证码、课表和考试页面未在本轮自动化中验收；学校页面变化可能导致解析失效。
+- 学校返回空考试列表时按异常处理并保留旧缓存，需要人工确认是否确实无考试。
+- 仅验证 Chromium 和模拟移动视口；Firefox、Safari、真机和完整无障碍审计未覆盖。
+- 只有单浏览器本地数据，不支持云同步、多用户、多学期并存或多标签并发合并。
+- 官方 SSO 交接可能使用学校提供的旧 HTTP 入口；服务不会通过 HTTP 提交账号密码，但应在可信网络中使用。
+- Origin 白名单和请求令牌降低跨站误调用风险，不能对抗已控制本机用户账户的恶意程序。
 
-1. 首次打开加载8条演示课程，顶部“学期设置”配置实际校历。
-2. 课程管理中新增课程，填写所有字段。冲突时必须勾选确认，任何字段修改会清除旧确认。
-3. 点击课表或列表进入详情，然后编辑或删除；删除有确认。
-4. 教学周下拉框筛选课表；列表可勾选“仅第N周”，名称搜索只影响列表。
-5. 导出下载当前完整数据；导入先预览，确认后整体替换学期及全部课程，不合并。
-6. 恢复演示数据会同时替换课程和学期，先导出需要保留的数据。
-7. 存储失败时修改暂留内存并提示，仍可导出；刷新可能丢失未保存修改。
+## 团队协作与开发
 
-### 计算与校验口径
+- 数据模型变更需同步更新校验、导入导出、测试和文档。
+- 解析器测试只能使用模拟或脱敏 HTML，不得提交账号、Cookie、Token、CAS ticket 或真实学生数据。
+- UI 层直接 Mock API 的用例只作为快速回归；完整同步结论以三服务集成测试为准。
+- 测试所需课程必须在 `tests/fixtures` 或用例内显式构造，生产代码不提供隐式演示课程。
+- 不通过删除测试、跳过测试或弱化断言制造通过结果。
+- 提交前运行类型、lint、格式、构建、单元、集成及 E2E 测试。
 
-开学日期所在的周一至周日算第1教学周，包括该周开学日期之前的日期。单双周按教学周编号计算，跨年不重置。当前日期取浏览器本地日期，每30秒刷新。示例开学日期2026-09-07，因此2026-10-21恰为第7周，代码不再硬编码第7周。
-
-学期外显示“尚未开始”或“已结束”，“回到本周”显示最近边界周。周数1–53，每日节次1–24，课程最多500条，名称/教师/地点各1–100字符。拒绝空白、反向区间、超范围、重复ID和没有实际开课周的单双周组合。
-
-全学期按课程安排条目计数，同名不同时间算不同条；课时按节数累加，冲突课程也分别累计；最繁忙星期按课时计算，保留并列。节次只显示编号，不猜测学校钟点时刻。
-
-### JSON格式与旧版兼容
-
-参考 [版本1样例](examples/timetable-v1.json) 和 [旧版样例](examples/timetable-legacy.json)。
-
-```json
-{
-  "schemaVersion": 1,
-  "semester": {
-    "name": "2026 秋季学期",
-    "startDate": "2026-09-07",
-    "totalWeeks": 20,
-    "periodsPerDay": 10
-  },
-  "courses": [
-    {
-      "id": "example-1",
-      "name": "软件工程",
-      "teacher": "张老师",
-      "room": "教学楼101",
-      "day": 1,
-      "start": 1,
-      "end": 2,
-      "startWeek": 1,
-      "endWeek": 16,
-      "parity": "all",
-      "color": "blue"
-    }
-  ]
-}
-```
-
-parity为all/odd/even；color为blue/green/purple/orange。导入文件最多2MB，未知版本拒绝。
-
-原格式是 `{school, week, courses}`，课程含数字ID、`weeks: "1-16周"`。转换ID为字符串、周次为范围、规则为全部周。旧版不含学期配置，**沿用当前学期设置**，并在预览明确提示；week只是历史显示状态，不作为真实教学周。原格式不包含任意周次列表，因此“1,3,5周”等文本拒绝猜测转换。
-
-损坏存储触发临时演示数据并暂停自动覆盖。此时导出的是当前页面数据，不是损坏原文；需要原文时先从浏览器开发者工具备份campus-timetable:v1。确认恢复或导入替换可解除保护。
-
-## 文档
-
-- [原工程审计](docs/BASELINE.md)
-- [架构与数据流](docs/ARCHITECTURE.md)
-- [双人分工与真实贡献](docs/CONTRIBUTIONS.md)
-- [测试报告与风险](docs/TEST_REPORT.md)
-- [3–5分钟演示](docs/DEMO.md)
-
-![桌面截图](docs/screenshots/desktop.png)
-
-当前为单人单浏览器存储，不含登录、云同步、多学期并存、节假日调课、学校接口或多标签并发合并。真实手机、Firefox/Safari与学生人工答辩尚未验收。AI实现不能冒充某位学生已亲自完成的贡献。
+更多记录： [架构](docs/ARCHITECTURE.md) · [测试报告](docs/TEST_REPORT.md) · [演示流程](docs/DEMO.md) · [协作说明](docs/CONTRIBUTIONS.md)
