@@ -1,6 +1,7 @@
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { parseNjustLoginForm, parseNjustTimetableHtml } from './njust-parser.mjs';
 import { parseNjustExamHtml } from './njust-exam-parser.mjs';
@@ -8,19 +9,40 @@ import { chromium } from 'playwright-core';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(__dirname, '..');
-const dataDir = path.join(projectRoot, 'data');
+const dataDir = process.env.TIMETABLE_DATA_DIR
+  ? path.resolve(process.env.TIMETABLE_DATA_DIR)
+  : path.join(projectRoot, 'data');
 const dataFile = path.join(dataDir, 'timetable.json');
 const examDataFile = path.join(dataDir, 'exams.json');
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.TIMETABLE_PORT || 3001);
 const MAX_BODY = 256 * 1024;
+const REQUEST_TOKEN = randomUUID();
+const ALLOWED_ORIGINS = new Set(
+  String(
+    process.env.TIMETABLE_ALLOWED_ORIGINS ||
+      'http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4173,http://localhost:4173',
+  )
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean),
+);
+const MOCK_SCHOOL_BASE_URL =
+  process.env.NODE_ENV === 'test' && process.env.TIMETABLE_MOCK_SCHOOL_BASE_URL
+    ? new URL(process.env.TIMETABLE_MOCK_SCHOOL_BASE_URL)
+    : null;
+if (
+  MOCK_SCHOOL_BASE_URL &&
+  !['127.0.0.1', 'localhost'].includes(MOCK_SCHOOL_BASE_URL.hostname)
+) {
+  throw new Error('测试学校服务必须绑定到本机回环地址。');
+}
 const DEFAULT_TARGET_URLS = [
   'https://bkjw.njust.edu.cn/njlgdx/xskb/xskb_list.do?Ves632DSdyV=NEW_XSD_PYGL',
 ];
 // The EHALL service card explicitly exposes this PC launch URL. It starts the CAS
 // hand-off to the legacy timetable system; it is not the timetable URL itself.
 const SSO_ENTRY_HTTPS = 'https://bkjw.njust.edu.cn/njlgdx/indexsso.jsp';
-const SSO_ENTRY_OFFICIAL = 'http://bkjw.njust.edu.cn/njlgdx/indexsso.jsp';
 const TARGET_URLS = process.env.TIMETABLE_TARGET_URL ? [process.env.TIMETABLE_TARGET_URL] : DEFAULT_TARGET_URLS;
 // The order reflects the user's real navigation path. All HTTP requests in one attempt
 // share one cookie jar. The EHALL URL fragment (#/) is client-side and is not sent to HTTP.
@@ -41,7 +63,19 @@ const authState = {
   // Headless Edge page executes the official CAS form's own JavaScript, including any
   // passwordText -> password transformation and dynamic hidden-field handling.
   browser: null, context: null, page: null, username: '', password: '',
+  mockSession: false,
 };
+
+function isAllowedOrigin(origin) {
+  return Boolean(origin && ALLOWED_ORIGINS.has(origin));
+}
+
+function hasValidRequestToken(req) {
+  const supplied = String(req.headers['x-campus-token'] || '');
+  const expected = Buffer.from(REQUEST_TOKEN);
+  const received = Buffer.from(supplied);
+  return received.length === expected.length && timingSafeEqual(received, expected);
+}
 
 function safeSchoolUrl(value) {
   try {
@@ -133,12 +167,11 @@ async function writeExamData(data) {
 
 function setCors(req, res) {
   const origin = req.headers.origin || '';
-  const isLocalWeb = /^http:\/\/(localhost|127\.0\.0\.1):5\d{3}$/.test(origin);
-  if (!origin || isLocalWeb) {
+  if (!origin || isAllowedOrigin(origin)) {
     if (origin) res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Campus-Token');
   }
 }
 async function readJsonBody(req) {
@@ -296,6 +329,7 @@ async function resetAuth() {
   authState.page = null;
   authState.username = '';
   authState.password = '';
+  authState.mockSession = false;
   authState.jar = null;
   authState.pending = null;
   authState.captchaDataUrl = '';
@@ -310,7 +344,7 @@ async function resetAuth() {
   }
 }
 
-async function prepareCaptcha(loginForm, formPageUrl, jar) {
+async function _prepareCaptcha(loginForm, formPageUrl, jar) {
   if (!loginForm.captchaName) return '';
   if (!loginForm.captchaImageUrl) return '';
   const imageUrl = assertSafeUrl(loginForm.captchaImageUrl, '验证码图片地址');
@@ -322,7 +356,7 @@ async function prepareCaptcha(loginForm, formPageUrl, jar) {
   if (bytes.length > 1024 * 1024) return '';
   return `data:${type.split(';')[0]};base64,${bytes.toString('base64')}`;
 }
-async function walkSchoolFlow(jar, { targetUrl = TARGET_URLS[0], phase = '登录链路探测', stopAtLoginForm = true } = {}) {
+async function walkSchoolFlow(jar, { targetUrl = TARGET_URLS[0], phase: _phase = '登录链路探测', stopAtLoginForm = true } = {}) {
   const stages = [
     ...SCHOOL_FLOW,
     { key: 'timetable', name: '个人课表页面', url: targetUrl },
@@ -1053,6 +1087,7 @@ async function beginLogin(username, password) {
   await resetAuth();
   authState.trace = [];
   authState.targetUrl = TARGET_URLS[0];
+  if (MOCK_SCHOOL_BASE_URL) return await beginMockLogin(username.trim(), password);
   const launched = await launchOfficialBrowser(username.trim(), password);
   if (!launched.ok || launched.phase !== 'needs_captcha') return launched;
   return launched;
@@ -1079,7 +1114,103 @@ async function saveParsedTimetable(parsed, sourceUrl) {
   });
   authState.lastDetectedAt = nowIso; authState.lastScanAt = Date.now();
 }
+
+async function mockSchoolRequest(pathname, options = {}) {
+  if (!MOCK_SCHOOL_BASE_URL) throw new Error('模拟学校服务未配置。');
+  const url = new URL(pathname, MOCK_SCHOOL_BASE_URL);
+  const response = await fetch(url, {
+    ...options,
+    signal: AbortSignal.timeout(5000),
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    throw new Error(`模拟学校服务返回 HTTP ${response.status}：${text.slice(0, 160)}`);
+  }
+  return { text, url: url.href };
+}
+
+async function scanMockTimetable() {
+  try {
+    const result = await mockSchoolRequest('/timetable');
+    const parsed = parseNjustTimetableHtml(result.text, result.url);
+    if (!parsed.courses.length) {
+      authState.message = '模拟教务页面中未识别到有效课程；旧课表保留不变。';
+      return { ok: false, message: authState.message };
+    }
+    await saveParsedTimetable(parsed, result.url);
+    authState.phase = 'connected';
+    authState.message = `课表已更新：读取到 ${parsed.courses.length} 个课程时段。`;
+    authState.error = '';
+    return {
+      ok: true,
+      count: parsed.courses.length,
+      lastSyncedAt: authState.lastDetectedAt,
+      message: authState.message,
+    };
+  } catch (error) {
+    authState.error = String(error?.message || '模拟课表读取失败').slice(0, 240);
+    authState.message = `刷新课表失败：${authState.error}`;
+    return { ok: false, message: authState.message };
+  }
+}
+
+async function beginMockLogin(username, password) {
+  authState.phase = 'authenticating';
+  authState.startedAt = new Date().toISOString();
+  try {
+    await mockSchoolRequest('/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+    authState.mockSession = true;
+    authState.phase = 'connected';
+    const result = await scanMockTimetable();
+    return result.ok ? { ...result, ...publicAuthState() } : { ...result, status: 422 };
+  } catch (error) {
+    authState.phase = 'error';
+    authState.error = String(error?.message || '模拟学校登录失败').slice(0, 240);
+    authState.message = `学校认证失败：${authState.error}`;
+    return { ok: false, status: 401, ...publicAuthState() };
+  }
+}
+
+async function scanMockExams() {
+  try {
+    const result = await mockSchoolRequest('/exams');
+    const parsed = parseNjustExamHtml(result.text, result.url);
+    if (!parsed.exams.length) {
+      return { ok: false, message: '模拟教务页面中未识别到考试记录；原有考试缓存已保留。' };
+    }
+    const now = new Date().toISOString();
+    await writeExamData({
+      school: '南京理工大学',
+      source: '隔离 Mock 学校边界解析',
+      sourceUrl: '',
+      lastSyncedAt: now,
+      exams: parsed.exams,
+    });
+    return {
+      ok: true,
+      count: parsed.exams.length,
+      lastSyncedAt: now,
+      message: `考试查询成功：读取到 ${parsed.exams.length} 条考试安排。`,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      message: `考试读取失败：${String(error?.message || '未知错误').slice(0, 220)}。原有考试缓存已保留。`,
+    };
+  }
+}
+
 async function scanTimetable(force = false) {
+  if (authState.mockSession && authState.phase === 'connected') {
+    if (!force && Date.now() - authState.lastScanAt < AUTO_REFRESH_MS) {
+      return { ok: true, message: authState.message, skipped: true };
+    }
+    return await scanMockTimetable();
+  }
   const page = authState.page;
   if (!page || !authState.browser || authState.phase !== 'connected') return { ok: false, message: '还没有建立学校认证会话，请先登录。' };
   if (!force && Date.now() - authState.lastScanAt < AUTO_REFRESH_MS) return { ok: true, message: authState.message, skipped: true };
@@ -1161,6 +1292,9 @@ async function inspectExamResultPage(page) {
 }
 
 async function scanExams() {
+  if (authState.mockSession && authState.phase === 'connected') {
+    return await scanMockExams();
+  }
   // NJUST_EXAM_TEMP_DIAGNOSTICS
   // Logs safe request metadata and response table shape only.
   // Never logs cookies, query strings, credentials, hidden-field values or exam-row contents.
@@ -1589,15 +1723,25 @@ async function diagnoseSchoolFlow() {
 
 const server = http.createServer(async (req, res) => {
   setCors(req, res);
-  if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
   const requestOrigin = req.headers.origin || '';
-  if (requestOrigin && !/^http:\/\/(localhost|127\.0\.0\.1):5\d{3}$/.test(requestOrigin)) {
+  if (requestOrigin && !isAllowedOrigin(requestOrigin)) {
     sendJson(res, 403, { ok: false, message: '仅允许本机 CampusTimetable 页面访问该接口。' }); return;
+  }
+  if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+  if (!['GET', 'HEAD'].includes(req.method || 'GET') && !hasValidRequestToken(req)) {
+    sendJson(res, 401, { ok: false, message: '缺少或无效的本机请求令牌。请从 CampusTimetable 页面重新连接。' }); return;
   }
   const requestUrl = new URL(req.url || '/', `http://${HOST}:${PORT}`);
   try {
     if (req.method === 'GET' && requestUrl.pathname === '/api/health') {
-      sendJson(res, 200, { ok: true, service: 'campus-timetable-local-bridge', port: PORT, mode: 'njust-cas-headless-edge-v11-captcha-policy', targetConfigured: Boolean(safeSchoolUrl(TARGET_URLS[0])) }); return;
+      sendJson(res, 200, {
+        ok: true,
+        service: 'campus-timetable-local-bridge',
+        port: PORT,
+        mode: MOCK_SCHOOL_BASE_URL ? 'isolated-mock-school-boundary' : 'njust-cas-headless-edge-v11-captcha-policy',
+        targetConfigured: Boolean(safeSchoolUrl(TARGET_URLS[0])),
+        ...(isAllowedOrigin(requestOrigin) ? { requestToken: REQUEST_TOKEN } : {}),
+      }); return;
     }
     if (req.method === 'GET' && requestUrl.pathname === '/api/timetable') { sendJson(res, 200, await readTimetable()); return; }
     if (req.method === 'GET' && requestUrl.pathname === '/api/exams') { sendJson(res, 200, await readExamData()); return; }
