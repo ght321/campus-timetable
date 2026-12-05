@@ -30,7 +30,7 @@ export function DataTools({
         <button className="primary-button" onClick={() => downloadData(data)}>
           导出课表
         </button>
-        <button onClick={onReset}>恢复演示数据</button>
+        <button onClick={onReset}>重置本地课表</button>
         <input
           ref={input}
           hidden

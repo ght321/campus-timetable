@@ -3,7 +3,7 @@ import { RealSyncPanel } from "./features/sync/RealSyncPanel";
 import { ExamPage } from "./features/exams/ExamPage";
 import "./App.css";
 import type { Course } from "./models";
-import { demoData } from "./data/demo";
+import { emptyTimetableData } from "./data/default";
 import { useTimetable } from "./hooks/useTimetable";
 import { useToday } from "./hooks/useToday";
 import { teachingWeek, visibleWeek } from "./utils/date";
@@ -100,12 +100,12 @@ function App() {
           onReset={() => {
             if (
               window.confirm(
-                "恢复演示数据将替换全部课程及学期设置，是否继续？",
+                "重置本地课表将清空全部课程并恢复默认学期设置，是否继续？",
               )
             ) {
-              const demo = demoData();
-              commit(demo, true);
-              setWeek(visibleWeek(demo.semester, today));
+              const empty = emptyTimetableData();
+              commit(empty, true);
+              setWeek(visibleWeek(empty.semester, today));
               setSelected(null);
               setEditing(null);
             }
@@ -140,9 +140,7 @@ function App() {
                   <select
                     aria-label="跳转教学周"
                     value={week}
-                    onChange={(event) =>
-                      setWeek(Number(event.target.value))
-                    }
+                    onChange={(event) => setWeek(Number(event.target.value))}
                   >
                     {Array.from(
                       { length: data.semester.totalWeeks },
@@ -170,9 +168,7 @@ function App() {
               today={today}
               week={week}
               onWeek={setWeek}
-              onToday={() =>
-                setWeek(visibleWeek(data.semester, today))
-              }
+              onToday={() => setWeek(visibleWeek(data.semester, today))}
               onSelect={setSelected}
             />
 
@@ -191,10 +187,7 @@ function App() {
               onAdd={add}
             />
 
-            <p
-              className="storage-status app-storage-status"
-              role="status"
-            >
+            <p className="storage-status app-storage-status" role="status">
               {storageMessage ||
                 "数据保存在当前浏览器；建议定期导出 JSON 备份。"}
             </p>
@@ -260,14 +253,11 @@ function App() {
               </label>
 
               <p className="profile-setting-note">
-                当前学期第一天：{data.semester.startDate}；
-                今天 {today} 对应第 {current} 教学周。
+                当前学期第一天：{data.semester.startDate}； 今天 {today} 对应第{" "}
+                {current} 教学周。
               </p>
 
-              <button
-                type="button"
-                onClick={() => setSettings(true)}
-              >
+              <button type="button" onClick={() => setSettings(true)}>
                 打开完整学期设置
               </button>
             </section>
@@ -280,8 +270,14 @@ function App() {
 
               <RealSyncPanel
                 semester={data.semester}
-                existingCourseCount={data.courses.length}
-                onImport={(courses) => {
+                existingCourses={data.courses}
+                onImport={(schoolCourses) => {
+                  const manualCourses = data.courses.filter(
+                    (course) =>
+                      course.source !== "school" &&
+                      !course.id.startsWith("njust-"),
+                  );
+                  const courses = [...manualCourses, ...schoolCourses];
                   const importedMaxPeriod = courses.reduce(
                     (max, course) => Math.max(max, course.end),
                     data.semester.periodsPerDay,
@@ -289,10 +285,7 @@ function App() {
 
                   const nextSemester = {
                     ...data.semester,
-                    periodsPerDay: Math.min(
-                      24,
-                      importedMaxPeriod,
-                    ),
+                    periodsPerDay: Math.min(24, importedMaxPeriod),
                   };
 
                   const saved = commit(
@@ -365,11 +358,7 @@ function App() {
             setSelected(null);
           }}
           onDelete={() => {
-            if (
-              window.confirm(
-                `确定删除课程“${selected.name}”？`,
-              )
-            ) {
+            if (window.confirm(`确定删除课程“${selected.name}”？`)) {
               commit(deleteCourse(data, selected.id));
               setSelected(null);
             }
@@ -388,9 +377,7 @@ function App() {
               saveCourse(
                 data,
                 course,
-                data.courses.some(
-                  (item) => item.id === course.id,
-                )
+                data.courses.some((item) => item.id === course.id)
                   ? "edit"
                   : "add",
                 allow,

@@ -56,13 +56,20 @@ function extractGridWeeks(html) {
         const lines = segment.split(/\n+/).map(clean).filter(Boolean);
         if (lines.length < 2) continue;
         const name = lines[0];
-        const weekLine = lines.find((line) => /\(周\)/.test(line));
+        const weekLine = lines.find((line) =>
+          /\((?:周|单周|双周)\)|单周|双周/.test(line),
+        );
         if (!weekLine) continue;
-        const match = weekLine.match(/([\d\s,，、~～至到-]+)\s*\(周\)/);
+        const match = weekLine.match(/([\d\s,，、~～至到-]+)/);
         if (!match) continue;
+        const parity = /单周|\(单\)/.test(weekLine)
+          ? '单周'
+          : /双周|\(双\)/.test(weekLine)
+            ? '双周'
+            : '';
         const key = `${name}|${day}`;
         const list = map.get(key) || [];
-        list.push(normalizeWeek(`${match[1]}周`));
+        list.push(normalizeWeek(`${match[1]}周${parity}`));
         map.set(key, list);
       }
     }
@@ -163,7 +170,6 @@ export function parseNjustExamHtml(html, sourceUrl = '') {
   };
 
   let selected = null;
-  let headerIndexes = null;
   for (const table of candidates) {
     const rows = rowsOf(table);
     if (rows.length < 2) continue;

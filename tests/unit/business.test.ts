@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { demoData } from "../../src/data/demo";
+import { emptyTimetableData } from "../../src/data/default";
+import { timetableFixture } from "../fixtures/timetable";
 import {
   dateDay,
   localDate,
@@ -27,7 +28,7 @@ import {
   type StoragePort,
 } from "../../src/services/storage";
 import type { Course } from "../../src/models";
-const data = demoData(),
+const data = timetableFixture(),
   base = data.courses[0];
 const course = (patch: Partial<Course> = {}): Course => ({ ...base, ...patch });
 describe("calendar and teaching weeks", () => {
@@ -60,7 +61,11 @@ describe("calendar and teaching weeks", () => {
     expect(teachingWeek(s, "2026-09-14")).toBe(2);
   });
   it("calculates the confirmed 2026-2027-1 first day as teaching week 14 on 2026-11-27", () => {
-    const semester = { ...data.semester, name: "2026-2027-1", startDate: "2026-08-24" };
+    const semester = {
+      ...data.semester,
+      name: "2026-2027-1",
+      startDate: "2026-08-24",
+    };
     expect(teachingWeek(semester, "2026-11-27")).toBe(14);
     expect(visibleWeek(semester, "2026-11-27")).toBe(14);
   });
@@ -276,14 +281,9 @@ describe("storage recovery", () => {
       raw = value;
     },
   });
-  it("initializes an empty timetable and migrates the 2026-2027-1 first day", () => {
+  it("initializes a new user with an empty timetable", () => {
     const result = loadData(storage(null));
-    expect(result.data.courses).toEqual([]);
-    if (data.semester.name === "2026-2027-1" && data.semester.startDate === "2026-09-07") {
-      expect(result.data.semester.startDate).toBe("2026-08-24");
-    } else {
-      expect(result.data.semester.startDate).toBe(data.semester.startDate);
-    }
+    expect(result.data).toEqual(emptyTimetableData());
     expect(result.warning).toBe("");
     expect(result.writable).toBe(true);
   });
@@ -291,6 +291,8 @@ describe("storage recovery", () => {
     expect(
       loadData(storage(JSON.stringify({ ...data, courses: [] }))).data.courses,
     ).toEqual([]));
+  it("preserves valid existing courses without applying initialization", () =>
+    expect(loadData(storage(JSON.stringify(data))).data).toEqual(data));
   it.each([
     "broken",
     "null",
@@ -304,7 +306,7 @@ describe("storage recovery", () => {
         written = true;
       },
     });
-    expect(result.data).toEqual(data);
+    expect(result.data).toEqual(emptyTimetableData());
     expect(result.writable).toBe(false);
     expect(result.warning).not.toBe("");
     expect(written).toBe(false);

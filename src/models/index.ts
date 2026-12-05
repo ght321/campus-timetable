@@ -11,6 +11,7 @@ export type Course = {
   endWeek: number;
   parity: "all" | "odd" | "even";
   color: (typeof colors)[number];
+  source?: "manual" | "school";
 };
 export type Semester = {
   name: string;

@@ -1,13 +1,9 @@
-import type { TimetableData, Course } from "../models";
-export function demoData(): TimetableData {
+import type { Course, TimetableData } from "../../src/models";
+import { emptyTimetableData } from "../../src/data/default";
+
+export function timetableFixture(): TimetableData {
   return {
-    schemaVersion: 1,
-    semester: {
-      name: "2026 秋季学期",
-      startDate: "2026-09-07",
-      totalWeeks: 20,
-      periodsPerDay: 10,
-    },
+    ...emptyTimetableData(),
     courses: [
       ["高等数学", "张老师", "教 2-101", 1, 1, 2, 1, 16, "blue"],
       ["大学英语", "李老师", "外语楼 203", 1, 3, 4, 1, 16, "green"],
@@ -17,18 +13,18 @@ export function demoData(): TimetableData {
       ["程序设计", "刘老师", "计算机楼 301", 4, 5, 6, 1, 16, "purple"],
       ["体育", "周老师", "校体育场", 5, 1, 2, 1, 16, "green"],
       ["形势与政策", "孙老师", "学术报告厅", 5, 7, 8, 1, 8, "orange"],
-    ].map((r, i) => ({
-      id: "demo-" + (i + 1),
-      name: String(r[0]),
-      teacher: String(r[1]),
-      room: String(r[2]),
-      day: Number(r[3]),
-      start: Number(r[4]),
-      end: Number(r[5]),
-      startWeek: Number(r[6]),
-      endWeek: Number(r[7]),
+    ].map((row, index) => ({
+      id: `fixture-${index + 1}`,
+      name: String(row[0]),
+      teacher: String(row[1]),
+      room: String(row[2]),
+      day: Number(row[3]),
+      start: Number(row[4]),
+      end: Number(row[5]),
+      startWeek: Number(row[6]),
+      endWeek: Number(row[7]),
       parity: "all",
-      color: r[8] as Course["color"],
+      color: row[8] as Course["color"],
     })),
   };
 }

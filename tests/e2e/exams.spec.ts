@@ -1,6 +1,8 @@
 import { test, expect } from "@playwright/test";
 
-test("exam page supports local manual exam creation and deletion", async ({ page }) => {
+test("exam page supports local manual exam creation and deletion", async ({
+  page,
+}) => {
   await page.clock.setFixedTime(new Date("2026-11-27T12:00:00+08:00"));
   await page.goto("/");
   await page.getByRole("button", { name: "考试", exact: true }).click();
@@ -24,8 +26,9 @@ test("exam page supports local manual exam creation and deletion", async ({ page
   await expect(page.getByText("数据库系统期末考试")).toHaveCount(0);
 });
 
-
-test("semester first day sets and persists teaching week 14", async ({ page }) => {
+test("semester first day sets and persists teaching week 14", async ({
+  page,
+}) => {
   await page.clock.setFixedTime(new Date("2026-11-27T12:00:00+08:00"));
   await page.goto("/");
   await page.getByRole("button", { name: "个人信息", exact: true }).click();
@@ -33,8 +36,12 @@ test("semester first day sets and persists teaching week 14", async ({ page }) =
   await firstDay.fill("2026-08-24");
   await expect(page.getByText(/2026-11-27 对应第 14 教学周/)).toBeVisible();
   await page.getByRole("button", { name: "课程", exact: true }).click();
-  await expect(page.locator(".term-cache-warning")).toContainText("真实当前第 14 教学周");
+  await expect(page.locator(".term-cache-warning")).toContainText(
+    "真实当前第 14 教学周",
+  );
   await page.reload();
   await page.getByRole("button", { name: "课程", exact: true }).click();
-  await expect(page.locator(".term-cache-warning")).toContainText("真实当前第 14 教学周");
+  await expect(page.locator(".term-cache-warning")).toContainText(
+    "真实当前第 14 教学周",
+  );
 });
